@@ -1,14 +1,14 @@
-
-
 import streamlit as st
 import pandas as pd
 import matplotlib.pyplot as plt
 import seaborn as sns
+
 from sklearn.cluster import KMeans
+from sklearn.preprocessing import StandardScaler
 
 
 st.set_page_config(
-    page_title="Customer Segmentation ",
+    page_title="Customer Segmentation Dashboard",
     page_icon="🛒",
     layout="wide"
 )
@@ -16,172 +16,135 @@ st.set_page_config(
 sns.set_style("whitegrid")
 
 
-df = pd.read_csv("Mall_Customers.csv")
+@st.cache_data
+def load_data():
+    return pd.read_csv("Mall_Customers.csv")
+
+df = load_data()
+
+
 
 X = df[['Annual Income (k$)', 'Spending Score (1-100)']]
 
 
-st.title(" Customer Segmentation ")
-st.write("Group customers using K-Means clustering based on income & spending behaviour")
+scaler = StandardScaler()
+X_scaled = scaler.fit_transform(X)
 
 
-st.sidebar.header(" Controls")
-
+st.sidebar.header("Controls")
 k = st.sidebar.slider("Number of Clusters (K)", 2, 10, 5)
 
 
+st.title("🛒 Customer Segmentation Dashboard")
+st.write("K-Means clustering based on income and spending behavior")
 
-st.subheader(" Elbow Method (Find Optimal K)")
+st.subheader("📉 Elbow Method")
 
 wcss = []
-
 for i in range(1, 11):
-    km = KMeans(n_clusters=i, random_state=42)
-    km.fit(X)
+    km = KMeans(n_clusters=i, random_state=42, n_init=10)
+    km.fit(X_scaled)
     wcss.append(km.inertia_)
 
-fig, ax = plt.subplots()
-ax.plot(range(1, 11), wcss, marker='o')
-ax.set_xlabel("Clusters (K)")
-ax.set_ylabel("WCSS")
-
-st.pyplot(fig)
-
-
-# =====================================================
-# TRAIN MODEL
-# =====================================================
-kmeans = KMeans(n_clusters=k, random_state=42)
-df['Cluster'] = kmeans.fit_predict(X)
+fig1, ax1 = plt.subplots()
+ax1.plot(range(1, 11), wcss, marker='o')
+ax1.set_xlabel("K")
+ax1.set_ylabel("WCSS")
+st.pyplot(fig1)
 
 
-# =====================================================
-# KPI METRICS
-# =====================================================
+@st.cache_resource
+def train_model(k):
+    model = KMeans(n_clusters=k, random_state=42, n_init=10)
+    labels = model.fit_predict(X_scaled)
+    return model, labels
+
+kmeans, labels = train_model(k)
+df['Cluster'] = labels
+
+
 st.subheader("📊 Key Metrics")
 
 c1, c2, c3 = st.columns(3)
 
 c1.metric("Total Customers", len(df))
-c2.metric("Average Income", f"{int(df['Annual Income (k$)'].mean())} k$")
-c3.metric("Average Spending Score", int(df['Spending Score (1-100)'].mean()))
+c2.metric("Avg Income", f"{df['Annual Income (k$)'].mean():.1f} k$")
+c3.metric("Avg Spending Score", f"{df['Spending Score (1-100)'].mean():.1f}")
 
 
-# =====================================================
-# MAIN VISUALIZATION SECTION
-# =====================================================
-st.subheader(" Customer Clusters")
+st.subheader("📌 Customer Segments")
 
 col1, col2 = st.columns(2)
 
 
-# --------------------------
-# SCATTER CLUSTER PLOT
-# --------------------------
 with col1:
-
-    fig, ax = plt.subplots(figsize=(6,5))
+    fig2, ax2 = plt.subplots(figsize=(6, 5))
 
     sns.scatterplot(
         x='Annual Income (k$)',
         y='Spending Score (1-100)',
         hue='Cluster',
         palette='Set2',
-        s=80,
         data=df,
-        ax=ax
+        ax=ax2
     )
 
-    centers = kmeans.cluster_centers_
+    centers = scaler.inverse_transform(kmeans.cluster_centers_)
 
-    ax.scatter(
-        centers[:,0],
-        centers[:,1],
-        s=400,
+    ax2.scatter(
+        centers[:, 0],
+        centers[:, 1],
+        s=300,
+        c='black',
         marker='X',
-        label="Centroids"
+        label='Centroids'
     )
 
-    ax.set_title("Income vs Spending")
+    ax2.set_title("Income vs Spending")
+    st.pyplot(fig2)
 
-    st.pyplot(fig)
 
-
-# --------------------------
-# BAR CHART
-# --------------------------
 with col2:
-
-    fig, ax = plt.subplots()
-
-    sns.countplot(x='Cluster', data=df, palette='Set2', ax=ax)
-
-    ax.set_title("Customers per Cluster")
-
-    st.pyplot(fig)
+    fig3, ax3 = plt.subplots()
+    sns.countplot(x='Cluster', data=df, palette='Set2', ax=ax3)
+    ax3.set_title("Customers per Cluster")
+    st.pyplot(fig3)
 
 
-# =====================================================
-# PIE CHART
-# =====================================================
-st.subheader("🥧 Segment Distribution")
+st.subheader("🥧 Distribution")
 
 counts = df['Cluster'].value_counts()
 
-fig, ax = plt.subplots()
-
-ax.pie(counts, labels=counts.index, autopct='%1.1f%%')
-
-st.pyplot(fig)
+fig4, ax4 = plt.subplots()
+ax4.pie(counts, labels=counts.index, autopct='%1.1f%%')
+st.pyplot(fig4)
 
 
-# =====================================================
-# TEXT INSIGHTS GENERATOR
-# =====================================================
-st.subheader(" Business Insights")
+st.subheader("📈 Business Insights")
 
-cluster_counts = df['Cluster'].value_counts().sort_index()
-total = len(df)
+cluster_profile = df.groupby('Cluster')[['Annual Income (k$)', 'Spending Score (1-100)']].mean()
 
-for cluster, count in cluster_counts.items():
-    percent = (count/total)*100
-    st.write(f"Cluster {cluster} → {count} customers ({percent:.1f}%)")
+for i, row in cluster_profile.iterrows():
+    st.write(
+        f"Cluster {i}: Avg Income = {row['Annual Income (k$)']:.1f}k$, "
+        f"Avg Spend Score = {row['Spending Score (1-100)']:.1f}"
+    )
 
-
-# =====================================================
-# AUTO SUMMARY GENERATOR
-# =====================================================
-largest_cluster = cluster_counts.idxmax()
 
 st.markdown("---")
-st.subheader(" Auto Summary")
+st.subheader("🧠 Auto Summary")
 
-if largest_cluster == 0:
-    msg = "Most customers are High Spenders (VIP). Focus on premium products and loyalty rewards."
-elif largest_cluster == 1:
-    msg = "Most customers are Medium Spenders. Discounts and combo offers can increase revenue."
+top_cluster = cluster_profile['Spending Score (1-100)'].idxmax()
+
+if cluster_profile.loc[top_cluster, 'Spending Score (1-100)'] > 60:
+    msg = "High-value customers detected → Focus on premium offers & loyalty programs."
+elif cluster_profile.loc[top_cluster, 'Spending Score (1-100)'] > 40:
+    msg = "Medium-value customers → Use targeted promotions and bundles."
 else:
-    msg = "Large number of Low Spenders detected. Use marketing campaigns to boost engagement."
+    msg = "Low engagement customers → Run marketing campaigns to increase activity."
 
 st.success(msg)
 
 
-# =====================================================
-# ADDITIONAL STATS
-# =====================================================
-avg_income = df['Annual Income (k$)'].mean()
-avg_spend = df['Spending Score (1-100)'].mean()
-
-st.info(f"""
-📌 Average Income: {avg_income:.1f} k$  
-📌 Average Spending Score: {avg_spend:.1f}
-""")
-
-
-
 with st.expander("🔍 View Dataset"):
     st.dataframe(df.head(20))
-
-
-st.markdown("---")
-
